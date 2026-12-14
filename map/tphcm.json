@@ -1,0 +1,16 @@
+{
+  "nguon": "https://build.protomaps.com/20261213.pmtiles",
+  "ban_dung": "20261213",
+  "ngay_tai": "2026-12-13T13:13:22.766Z",
+  "vung": {
+    "west": 106.33,
+    "south": 10.35,
+    "east": 107.05,
+    "north": 11.2
+  },
+  "muc": [
+    9,
+    15
+  ],
+  "so_o": 7137
+}

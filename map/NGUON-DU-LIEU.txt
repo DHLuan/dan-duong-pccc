@@ -1,0 +1,27 @@
+NGUỒN DỮ LIỆU BẢN ĐỒ TRÊN MÁY
+==============================
+
+tphcm.pmtiles (bản đồ nền TP.HCM) và duong-di.bin (dữ liệu tính đường quanh Khu vực 3)
+  Dữ liệu © những người đóng góp OpenStreetMap – https://www.openstreetmap.org/copyright
+  Giấy phép Open Database License (ODbL) 1.0. Được dùng miễn phí, kể cả cho cơ quan,
+  với điều kiện ghi nguồn “© OpenStreetMap” trên bản đồ (phần mềm đã ghi ở góc bản đồ).
+  - tphcm.pmtiles: cắt từ bản dựng hằng ngày của Protomaps (build.protomaps.com) bằng
+    tools/tai-ban-do.mjs; ngày dữ liệu ghi trong tphcm.json.
+  - duong-di.bin: tải từ Overpass API (đường, hẻm, đường một chiều) bằng tools/tao-duong-di.mjs.
+  Cập nhật: chạy lại hai lệnh trên (vài tháng một lần là đủ).
+
+fonts/ (Noto Sans Regular, Medium, Italic – dạng glyph PBF)
+  Google Noto Fonts – SIL Open Font License 1.1 (https://openfontlicense.org).
+  Tải từ https://github.com/protomaps/basemaps-assets
+
+sprites/ (biểu tượng địa điểm trên bản đồ)
+  Bộ biểu tượng của Protomaps – https://github.com/protomaps/basemaps-assets
+  (xem giấy phép tại kho mã đó).
+
+Thư viện vẽ bản đồ (thư mục public/vendor/)
+  MapLibre GL JS 6.22.0 – BSD-3-Clause – vendor/maplibre/LICENSE.txt
+  @maplibre/maplibre-gl-leaflet 0.1.4 – ISC – vendor/maplibre/LICENSE-leaflet-maplibre-gl.txt
+  pmtiles 4.5.0 – BSD-3-Clause – vendor/pmtiles/LICENSE.txt
+  @protomaps/basemaps 5.7.2 – BSD-3-Clause – vendor/protomaps/LICENSE.txt
+
+Khi dùng, phần mềm KHÔNG kết nối tới các nguồn trên: mọi tệp đã nằm sẵn trong thư mục này.
