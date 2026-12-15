@@ -632,6 +632,7 @@ function updateBanner() {
     ? `<div class="n-next">Sau đó ${arrowSvg(nx)} ${esc(thenText(nx, st))}</div>` : '';
   // Cảnh báo phía trước
   const warns = [];
+  if (r.startGap > 30 && a < 5 && !S.sim) warns.push(`<div class="n-warn">${icon('nav', 18)} Cho xe ra ${esc(startRoad(r))} (cách ${fmtBig(r.startGap)})</div>`);
   const ag = r.against.find((x) => x.end > a && x.start - a < 200);
   if (ag) warns.push(`<div class="n-warn red">${icon('alert', 18)} ${a >= ag.start ? 'Đang đi ngược chiều' : `Còn ${fmtBig(ag.start - a)}: đoạn đi ngược chiều`}${ag.name ? ` – ${esc(ag.name)}` : ''}. Quan sát kỹ.</div>`);
   for (const x of S.routeTraffic || []) {
@@ -652,6 +653,8 @@ function renderSimPill() {
     <button data-act="sim-pause">${S.sim.paused ? 'Chạy' : 'Dừng'}</button></div>` : '';
 }
 
+/** Tên đường lớn nơi tuyến bắt đầu. */
+const startRoad = (r) => (r.segs.find((s) => s.name) || { name: 'đường lớn gần nhất' }).name;
 /** Câu nói về đoạn xe không vào được: đi bộ, kéo vòi từ chỗ dừng xe. */
 const walkText = (w) => `Kéo vòi khoảng ${fmtBig(w.dist)}${w.name ? ` qua ${w.name}` : ''}${S.dest && S.dest.hyd ? ' tới trụ' : ' tới điểm cháy'}`;
 
@@ -721,15 +724,15 @@ function renderSheet() {
     let head;
     if (r) {
       const notes = [];
+      if (r.startGap > 30) notes.push(`<div class="n-warn walk">${icon('nav', 20)}<span>Chỗ xuất phát cách đường lớn ${fmtBig(r.startGap)}. Tuyến tính từ <b>${esc(startRoad(r))}</b>.</span></div>`);
       if (r.walk) notes.push(`<div class="n-warn walk">${icon('walk', 22)}<span>Xe không vào được tới nơi. Dừng ở chấm xanh, <b>${esc(lower1(walkText(r.walk)))}</b>.</span></div>`);
       if (r.against.length) notes.push(`<div class="n-warn red">${icon('alert', 20)}<span>Có ${fmtDist(r.against.reduce((s, x) => s + x.end - x.start, 0))} đi ngược chiều${r.against[0].name ? ` (${esc(r.against[0].name)})` : ''} vì gần hơn nhiều.</span></div>`);
       head = `<div class="n-head" data-grab><div class="n-eta"><div class="grow"><div class="t">${fmtMin(r.time)} <span>(${fmtDist(r.length)})</span></div>
-          <div class="s">Đường cho xe chữa cháy${r.segs.some((s) => s.hem) ? ', chỉ đoạn đầu ra khỏi hẻm' : ', không vào hẻm'}</div></div></div></div>
+          <div class="s">Đường ngắn nhất cho xe chữa cháy, không vào hẻm</div></div></div></div>
         <div class="n-row"><button class="n-btn go lg" data-act="start">${icon('nav', 22)} Bắt đầu dẫn đường</button></div>
         <div class="n-more">${notes.join('')}
         <div class="n-row three">
           ${S.fire ? `<button class="n-btn" data-act="share">${icon('share', 18)} Gửi vị trí</button>` : ''}
-          <a class="n-btn" href="${gm}" target="_blank" rel="noopener">${icon('external', 18)} Google Maps</a>
           <button class="n-btn" data-act="sim">${icon('route', 18)} Chạy thử</button>
         </div>`;
     } else {
@@ -1124,6 +1127,10 @@ function onFix(fix) {
       S.prog = { idx: m.i, along: Math.max(S.prog ? S.prog.along - 5 : 0, m.along), dist: m.dist };
       // Hiện xe bám theo tuyến (giống các ứng dụng dẫn đường)
       if (m.dist < 25) { const pa = pointAlong(S.route, S.prog.along); show = { lat: pa.lat, lng: pa.lng, hd: fix.speed > 1 || S.sim ? pa.hd : hd }; }
+    } else if (!S.sim && S.prog.along < 5 && S.route.startGap > 15) {
+      // Xe còn trong sân, trong hẻm, chưa ra tới đường lớn: không báo đi sai; đi được một quãng thì tính lại từ chỗ mới
+      S.offCount = 0;
+      if (S.origin && haversine(S.origin.lat, S.origin.lng, fix.lat, fix.lng) > 30 && Date.now() - S.lastReroute > 3000) { rerouteFromCar(''); return; }
     } else if (!S.sim) {
       S.offCount++;
       if (S.offCount >= OFF_ROUTE_N && Date.now() - S.lastReroute > 5000) { rerouteFromCar('Đang tính lại đường'); return; }
@@ -1249,7 +1256,7 @@ function simTick(first) {
   if (!sim || !r) return;
   if (!first && !sim.paused) {
     const seg = r.segs.find((s) => sim.along >= s.start && sim.along < s.end);
-    const kmh = seg && seg.hem ? 15 : seg && seg.against ? 15 : 30;
+    const kmh = seg && seg.against ? 15 : 30;
     sim.along = Math.min(r.length, sim.along + (kmh / 3.6) * sim.mult);
   }
   const p = pointAlong(r, sim.along);
@@ -1378,6 +1385,7 @@ function myLocation() {
 function readHash() {
   const h = new URLSearchParams(location.hash.slice(1));
   const f = h.get('fire');
+  if (h.get('tru')) return { tru: Number(h.get('tru')) };
   if (!f) return null;
   const [lat, lng] = f.split(',').map(Number);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -1526,7 +1534,8 @@ async function init() {
   if (STATIC) { const m = await offline.savedMap(); if (m) useMapBlob(m.blob); }
   await dataP;
   S.loadedAt = Date.now();
-  const h = readHash();
+  let h = readHash();
+  if (h && h.tru) { const s = S.sources.find((x) => x.id === h.tru); h = s ? { tru: s.id, lat: s.lat, lng: s.lng } : null; }
   const c = S.settings.map_center;
   const center = h ? [h.lng, h.lat] : Array.isArray(c) ? [c[1], c[0]] : [106.6862, 10.7795];
   map = new ml.Map({
@@ -1567,7 +1576,7 @@ async function init() {
   drawTraffic();
   drawHydrants();
   requestAnimationFrame(frame);
-  window.addEventListener('hashchange', () => { const f = readHash(); if (f && (!S.fire || Math.abs(f.lat - S.fire.lat) > 1e-6 || Math.abs(f.lng - S.fire.lng) > 1e-6)) setFire(f); });
+  window.addEventListener('hashchange', () => { const f = readHash(); if (f && f.tru) setDestHydrant(f.tru); else if (f && (!S.fire || Math.abs(f.lat - S.fire.lat) > 1e-6 || Math.abs(f.lng - S.fire.lng) > 1e-6)) setFire(f); });
 
   // Đã từng cho phép định vị → bật luôn để có điểm xuất phát
   try {
@@ -1583,7 +1592,7 @@ async function init() {
     // Chờ dữ liệu đường đi để tính tuyến ngay
     if (!S.graph && !S.graphErr) { S.navMsg = 'Đang tải dữ liệu đường đi…'; await graphP; }
     applyBlocked();
-    setFire(h);
+    if (h.tru) setDestHydrant(h.tru); else setFire(h);
   } else {
     // Người dùng chọn điểm cháy trước khi tải xong dữ liệu đường → tính tuyến ngay khi xong
     graphP.then(() => { applyBlocked(); if (S.mode === 'preview' && !S.route) preview({ fit: true, keepOrigin: true }); });
