@@ -2,10 +2,15 @@
 // Dữ liệu: public/map/duong-di.bin do tools/tao-duong-di.mjs tạo từ OpenStreetMap.
 //
 // Quy tắc (theo yêu cầu của đơn vị):
-//  - Được đi vào hẻm (tốc độ thấp nên chỉ chọn khi cần).
+//  - Chỉ chạy đường xe chữa cháy (xe lớn) đi được: KHÔNG vào hẻm, đường nội bộ, đường không tên trong khu dân cư,
+//    đường cấm ô tô, gầm cầu thấp, cầu yếu, và các hẻm đơn vị đã ghi “xe chữa cháy không vào được”.
+//  - Điểm đến nằm trong hẻm: dừng xe ở đầu hẻm sao cho quãng kéo vòi ngắn, trả về đoạn đi bộ (walk) từ chỗ dừng.
+//  - Xe đang đứng sẵn trong hẻm: được chạy ra đường lớn theo lối ngắn nhất.
 //  - Được đi ngược chiều đường một chiều nhưng tính phạt nặng → chỉ chọn khi gần hơn nhiều; đoạn đó được đánh dấu để cảnh báo.
 
-const CLASS_SPEED = [45, 35, 30, 25, 18, 10]; // km/h theo lớp đường (cao tốc… hẻm)
+const CLASS_SPEED = [45, 35, 30, 25, 14, 8]; // km/h theo lớp đường (cao tốc… hẻm); đường nhỏ để thấp cho xe lớn ưu tiên đường rộng
+const WALK_COST = 1.5; // giây cho mỗi mét kéo vòi: bớt 100 m vòi đáng để chạy xe thêm khoảng 2,5 phút
+const NEAR_ROAD = 30; // điểm đến cách đường xe chạy ≤ 30 m thì coi như ở mặt đường
 const AGAINST_FACTOR = 3; // đi ngược chiều: thời gian × 3
 const AGAINST_EXTRA = 25; // + 25 giây mỗi đoạn ngược chiều
 const MAX_SPEED = 45 / 3.6;
@@ -80,6 +85,51 @@ class Graph {
     this.ne = h[5] / 7;
     this.buildAdj();
     this.buildGrid();
+    this.setBlocked(null);
+  }
+
+  /* ---------- Đường xe chữa cháy đi được ---------- */
+  /** blocked: tập mã đoạn đường đơn vị đã ghi là xe không vào được. Tính lại mạng đường cho xe. */
+  setBlocked(blocked) {
+    const { ne, nv, E } = this;
+    const ok = new Uint8Array(ne), maybe = [];
+    for (let e = 0; e < ne; e++) {
+      const f = this.flags(e);
+      if (f & (64 | 128)) continue; // hẻm / xe lớn không đi được
+      if (blocked && blocked.has(e)) continue;
+      if ((f & 7) >= 4 && !E[e * 7 + 4]) { if (this.len(e) < 40) maybe.push(e); continue; } // đường dân cư không tên: thường là hẻm
+      ok[e] = 1;
+    }
+    // Mẩu đường không tên rất ngắn nối hai đường xe chạy được (chỗ giao nhau) thì giữ lại
+    const touch = new Uint8Array(nv);
+    for (let e = 0; e < ne; e++) if (ok[e]) { touch[E[e * 7]] = 1; touch[E[e * 7 + 1]] = 1; }
+    for (const e of maybe) if (touch[E[e * 7]] && touch[E[e * 7 + 1]]) ok[e] = 1;
+    // Chỉ giữ mạng đường liền nhau lớn nhất: đoạn đường chỉ vào được bằng hẻm thì xe không tới được
+    const comp = new Int32Array(nv).fill(-1), size = [];
+    for (let v0 = 0; v0 < nv; v0++) {
+      if (comp[v0] >= 0) continue;
+      const id = size.length; let n = 0;
+      const stack = [v0]; comp[v0] = id;
+      while (stack.length) {
+        const v = stack.pop();
+        for (let i = this.adjStart[v]; i < this.adjStart[v + 1]; i++) {
+          const e = this.adj[i] >> 1;
+          if (!ok[e]) continue;
+          n++;
+          const w = this.adj[i] & 1 ? E[e * 7] : E[e * 7 + 1];
+          if (comp[w] < 0) { comp[w] = id; stack.push(w); }
+        }
+      }
+      size.push(n);
+    }
+    const main = size.indexOf(size.reduce((a, b) => Math.max(a, b), 0));
+    this.truck = ok;
+    this.truckNode = new Uint8Array(nv);
+    for (let e = 0; e < ne; e++) {
+      if (!ok[e]) continue;
+      if (comp[E[e * 7]] !== main) { ok[e] = 0; continue; }
+      this.truckNode[E[e * 7]] = 1; this.truckNode[E[e * 7 + 1]] = 1;
+    }
   }
 
   /** Danh sách kề dạng nén: mỗi giao lộ → các đoạn đi ra (mã đoạn * 2 + hướng; hướng 1 = đi ngược hình vẽ). */
@@ -133,9 +183,6 @@ class Graph {
     return out;
   }
 
-  /** Đoạn đường nên tránh (VD: hẻm đơn vị đã ghi “xe chữa cháy không vào được”): Map mã đoạn → hệ số nhân thời gian. */
-  setPenalty(map) { this.penalty = map && map.size ? map : null; }
-
   /** Thời gian (giây) đi hết đoạn e theo hướng dir (0 xuôi hình vẽ, 1 ngược) + có đi ngược chiều không. */
   cost(e, dir, meters = this.len(e)) {
     const f = this.flags(e);
@@ -143,12 +190,11 @@ class Graph {
     let t = meters / sp;
     const against = (dir === 0 && (f & 16)) || (dir === 1 && (f & 8));
     if (against) t = t * AGAINST_FACTOR + AGAINST_EXTRA * Math.min(1, meters / 30);
-    if (this.penalty && this.penalty.has(e)) t = t * this.penalty.get(e) + 60;
     return { t, against: !!against };
   }
 
-  /** Tìm điểm gần nhất trên mạng đường (trong bán kính maxDist mét). */
-  snap(lat, lng, maxDist = 400) {
+  /** Tìm điểm gần nhất trên mạng đường (trong bán kính maxDist mét). truckOnly: chỉ xét đường xe chữa cháy đi được. */
+  snap(lat, lng, maxDist = 400, truckOnly = false) {
     const { south, west } = this.meta.bbox;
     const ci = Math.floor((lat - south) / this.C), cj = Math.floor((lng - west) / this.C);
     const kx = Math.cos(lat * RAD) * 111320, ky = 110540;
@@ -161,6 +207,7 @@ class Graph {
         for (const e of this.grid.get(`${i},${j}`) || []) cand.add(e);
       }
       for (const e of cand) {
+        if (truckOnly && !this.truck[e]) continue;
         const g = this.geom(e);
         let along = 0;
         for (let k = 1; k < g.length; k++) {
@@ -190,39 +237,93 @@ class Graph {
   }
 
   /**
-   * Tính tuyến từ điểm A tới điểm B.
-   * @returns {{coords, length, time, steps, against}} hoặc null nếu không tìm được.
+   * Lối từ một điểm ra mạng đường xe chạy được.
+   * @returns {{edge}} điểm nằm ngay mặt đường xe chạy (snap), hoặc
+   *          {{nodes: [{v, d, parts}]}} các đầu hẻm gần nhất: v giao lộ, d số mét đi trong hẻm, parts các đoạn hẻm (từ điểm ra đường), hoặc null.
+   */
+  access(lat, lng, nearRoad) {
+    const any = this.snap(lat, lng, 600);
+    if (!any) return null;
+    const tr = this.snap(lat, lng, 600, true);
+    if (this.truck[any.edge]) return { edge: any };
+    if (tr && (tr.dist <= nearRoad || tr.dist <= any.dist + 5)) return { edge: tr };
+    // Đi trong hẻm (không phân biệt chiều) tới các giao lộ của mạng đường xe chạy
+    const E = this.E, e0 = any.edge, L0 = this.len(e0);
+    const D = new Map(), P = new Map(), done = new Set();
+    const heap = new Heap();
+    const put = (v, d, code) => { if (!(D.get(v) <= d)) { D.set(v, d); P.set(v, code); heap.push(d, v); } };
+    put(E[e0 * 7], L0 * any.frac, -3);
+    put(E[e0 * 7 + 1], L0 * (1 - any.frac), -2);
+    const nodes = [];
+    while (heap.size && nodes.length < 8) {
+      const v = heap.pop();
+      if (done.has(v)) continue;
+      done.add(v);
+      const d = D.get(v);
+      if (d > 2500 || (nodes.length && d > nodes[0].d + 250)) break;
+      if (this.truckNode[v]) {
+        const parts = [];
+        for (let x = v; ;) {
+          const code = P.get(x);
+          if (code === -2) { parts.push({ edge: e0, dir: 0, f0: any.frac, f1: 1 }); break; }
+          if (code === -3) { parts.push({ edge: e0, dir: 1, f0: any.frac, f1: 0 }); break; }
+          const e = code >> 1, dir = code & 1;
+          parts.push({ edge: e, dir, f0: dir, f1: 1 - dir });
+          x = dir === 0 ? E[e * 7] : E[e * 7 + 1];
+        }
+        nodes.push({ v, d, parts: parts.reverse() });
+        continue;
+      }
+      for (let i = this.adjStart[v]; i < this.adjStart[v + 1]; i++) {
+        const code = this.adj[i], e = code >> 1;
+        const w = code & 1 ? E[e * 7] : E[e * 7 + 1];
+        if (!done.has(w)) put(w, d + this.len(e), code);
+      }
+    }
+    if (nodes.length) return { nodes, snap: any };
+    return tr ? { edge: tr } : null;
+  }
+
+  /**
+   * Tính tuyến cho xe chữa cháy từ điểm A tới điểm B.
+   * @returns {{coords, length, time, steps, against, walk}} hoặc null nếu không tìm được.
+   *   walk: đoạn đi bộ, kéo vòi từ chỗ dừng xe tới điểm đến {coords, dist, name} (null nếu điểm đến ngay mặt đường).
    */
   route(from, to) {
-    const a = this.snap(from.lat, from.lng, 600);
-    const b = this.snap(to.lat, to.lng, 600);
-    if (!a || !b) return null;
+    const A = this.access(from.lat, from.lng, 12);
+    const B = this.access(to.lat, to.lng, NEAR_ROAD);
+    if (!A || !B) return null;
+    const a = A.edge, b = B.edge;
     const E = this.E;
     const nv = this.nv;
     const dist = new Float64Array(nv).fill(Infinity);
     const prev = new Int32Array(nv).fill(-1); // mã đoạn*2+hướng dùng để tới giao lộ
     const heap = new Heap();
-    const tLat = b.lat, tLng = b.lng;
+    const tLat = b ? b.lat : to.lat, tLng = b ? b.lng : to.lng;
     const h = (v) => haversine(this.V[v * 2], this.V[v * 2 + 1], tLat, tLng) / MAX_SPEED;
 
-    // Xuất phát: từ điểm A trên đoạn a.edge đi về 2 đầu của đoạn
-    const la = this.len(a.edge);
-    const startCost = (dir) => this.cost(a.edge, dir, dir === 0 ? la * (1 - a.frac) : la * a.frac).t;
-    const sFrom = E[a.edge * 7], sTo = E[a.edge * 7 + 1];
+    // Xuất phát: từ điểm A trên đoạn a.edge đi về 2 đầu của đoạn, hoặc từ các đầu hẻm (mã -10, -11…)
     const seed = (v, c, code) => { if (c < dist[v]) { dist[v] = c; prev[v] = code; heap.push(c + h(v), v); } };
-    seed(sTo, startCost(0), -2); // -2: xuất phát, đi xuôi
-    seed(sFrom, startCost(1), -3); // -3: xuất phát, đi ngược
+    if (a) {
+      const la = this.len(a.edge);
+      seed(E[a.edge * 7 + 1], this.cost(a.edge, 0, la * (1 - a.frac)).t, -2); // -2: xuất phát, đi xuôi
+      seed(E[a.edge * 7], this.cost(a.edge, 1, la * a.frac).t, -3); // -3: xuất phát, đi ngược
+    } else A.nodes.forEach((n, i) => seed(n.v, n.d / (CLASS_SPEED[5] / 3.6), -10 - i));
 
-    // Đích: từ 2 đầu của đoạn b.edge đi vào điểm B
-    const lb = this.len(b.edge);
-    const bFrom = E[b.edge * 7], bTo = E[b.edge * 7 + 1];
-    const endCost = { [bFrom]: this.cost(b.edge, 0, lb * b.frac).t, [bTo]: this.cost(b.edge, 1, lb * (1 - b.frac)).t };
+    // Đích: từ 2 đầu của đoạn b.edge đi vào điểm B, hoặc dừng ở một đầu hẻm rồi kéo vòi
+    const endCost = new Map();
+    const setEnd = (v, t, x) => { if (!endCost.has(v) || endCost.get(v).t > t) endCost.set(v, { t, ...x }); };
+    if (b) {
+      const lb = this.len(b.edge);
+      setEnd(E[b.edge * 7], this.cost(b.edge, 0, lb * b.frac).t, { dir: 0 });
+      setEnd(E[b.edge * 7 + 1], this.cost(b.edge, 1, lb * (1 - b.frac)).t, { dir: 1 });
+    } else for (const n of B.nodes) setEnd(n.v, n.d * WALK_COST, { node: n });
     let bestT = Infinity, bestEnd = -1;
     // Cùng một đoạn: đi thẳng từ A tới B trên đoạn đó
     let direct = null;
-    if (a.edge === b.edge) {
+    if (a && b && a.edge === b.edge) {
       const dir = b.frac >= a.frac ? 0 : 1;
-      direct = this.cost(a.edge, dir, la * Math.abs(b.frac - a.frac)).t;
+      direct = this.cost(a.edge, dir, this.len(a.edge) * Math.abs(b.frac - a.frac)).t;
       bestT = direct;
     }
     const done = new Uint8Array(nv);
@@ -231,13 +332,12 @@ class Graph {
       if (done[v]) continue;
       done[v] = 1;
       if (dist[v] + h(v) >= bestT) break;
-      if (v in endCost) {
-        const t = dist[v] + endCost[v];
-        if (t < bestT) { bestT = t; bestEnd = v; direct = null; }
-      }
+      const en = endCost.get(v);
+      if (en && dist[v] + en.t < bestT) { bestT = dist[v] + en.t; bestEnd = v; direct = null; }
       for (let i = this.adjStart[v]; i < this.adjStart[v + 1]; i++) {
         const code = this.adj[i];
         const e = code >> 1, dir = code & 1;
+        if (!this.truck[e]) continue;
         const w = dir === 0 ? E[e * 7 + 1] : E[e * 7];
         if (done[w]) continue;
         const c = dist[v] + this.cost(e, dir).t;
@@ -248,22 +348,43 @@ class Graph {
 
     // Dựng lại tuyến: danh sách các phần {edge, dir, from(0..1), to(0..1)}
     const parts = [];
+    let endNode = null;
     if (direct != null) {
       parts.push({ edge: a.edge, dir: b.frac >= a.frac ? 0 : 1, f0: a.frac, f1: b.frac });
     } else {
-      parts.push({ edge: b.edge, dir: bestEnd === bFrom ? 0 : 1, f0: bestEnd === bFrom ? 0 : 1, f1: b.frac });
+      const en = endCost.get(bestEnd);
+      if (en.node) endNode = en.node;
+      else parts.push({ edge: b.edge, dir: en.dir, f0: en.dir, f1: b.frac });
       let v = bestEnd;
       for (;;) {
         const code = prev[v];
         if (code === -2) { parts.push({ edge: a.edge, dir: 0, f0: a.frac, f1: 1 }); break; }
         if (code === -3) { parts.push({ edge: a.edge, dir: 1, f0: a.frac, f1: 0 }); break; }
+        if (code <= -10) { parts.push(...[...A.nodes[-10 - code].parts].reverse()); break; }
         const e = code >> 1, dir = code & 1;
         parts.push({ edge: e, dir, f0: dir === 0 ? 0 : 1, f1: dir === 0 ? 1 : 0 });
         v = dir === 0 ? E[e * 7] : E[e * 7 + 1];
       }
       parts.reverse();
     }
-    return this.build(parts, a, b, from, to);
+    const r = this.build(parts, from, to);
+    const stop = r.coords[r.coords.length - 1];
+    r.end = stop;
+    r.startGap = a ? a.dist : A.snap.dist;
+    r.walk = endNode ? this.walkFrom(endNode, to, B.snap) : (b.dist > NEAR_ROAD ? { coords: [stop, [to.lat, to.lng]], dist: b.dist, name: '' } : null);
+    r.endGap = r.walk ? r.walk.dist : b.dist;
+    return r;
+  }
+
+  /** Đoạn đi bộ, kéo vòi: từ đầu hẻm vào tới điểm đến. */
+  walkFrom(node, to, snap) {
+    const coords = [];
+    for (const p of node.parts) for (const q of this.slice(p.edge, p.f0, p.f1)) coords.push(q); // từ điểm đến → đầu hẻm
+    coords.reverse();
+    if (snap.dist > 3) coords.push([to.lat, to.lng]);
+    let name = '';
+    for (let i = node.parts.length - 1; i >= 0 && !name; i--) name = this.name(node.parts[i].edge); // tên hẻm ngay chỗ dừng xe
+    return { coords, dist: node.d + snap.dist, name };
   }
 
   /** Cắt hình dạng đoạn e từ tỉ lệ f0 tới f1 (theo chiều đi). */
@@ -286,7 +407,7 @@ class Graph {
     return f1 < f0 ? pts.reverse() : pts;
   }
 
-  build(parts, a, b, from, to) {
+  build(parts, from, to) {
     const coords = [];
     const segs = []; // mỗi phần: {name, start(m), end(m), against, round, hem}
     let total = 0, time = 0;
@@ -297,10 +418,11 @@ class Graph {
       if (L < 0.5 && parts.length > 1) continue;
       const c = this.cost(p.edge, p.dir, L);
       const f = this.flags(p.edge);
-      segs.push({ name: this.name(p.edge), start: total, end: total + L, against: c.against, round: !!(f & 32), hem: !!(f & 64), avoid: !!(this.penalty && this.penalty.has(p.edge)), from: coords.length ? coords.length - 1 : 0 });
+      segs.push({ name: this.name(p.edge), start: total, end: total + L, against: c.against, round: !!(f & 32), hem: !this.truck[p.edge], from: coords.length ? coords.length - 1 : 0 });
       for (const q of pts) if (!coords.length || q[0] !== coords[coords.length - 1][0] || q[1] !== coords[coords.length - 1][1]) coords.push(q);
       total += L; time += c.t;
     }
+    if (coords.length === 1) coords.push([...coords[0]]); // đã ở ngay chỗ dừng xe
     const cum = [0];
     for (let k = 1; k < coords.length; k++) cum.push(cum[k - 1] + haversine(coords[k - 1][0], coords[k - 1][1], coords[k][0], coords[k][1]));
     return {
@@ -308,9 +430,7 @@ class Graph {
       steps: makeSteps(coords, cum, segs),
       // Đoạn ngược chiều rất ngắn (< 25 m) thường chỉ là cắt ngang dải phân cách ở giao lộ → không cảnh báo
       against: mergeRuns(segs.filter((s) => s.against)).filter((x) => x.end - x.start >= 25),
-      avoid: mergeRuns(segs.filter((s) => s.avoid)),
-      startGap: a.dist, endGap: b.dist, // khoảng cách từ điểm xuất phát / điểm đến tới đường gần nhất
-      from, to, end: [b.lat, b.lng],
+      from, to,
     };
   }
 }

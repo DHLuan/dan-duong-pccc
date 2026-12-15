@@ -28,6 +28,8 @@ function css(href) {
 }
 
 let glReady = null;
+let protocol = null;
+const MAP_URL = ROOT + 'map/tphcm.pmtiles';
 /** Nạp MapLibre + đọc tệp .pmtiles (chỉ nạp khi cần, ~1,7 MB). */
 export function loadGL() {
   if (!glReady) {
@@ -39,12 +41,20 @@ export function loadGL() {
         script('vendor/protomaps/basemaps.js'),
       ]);
       window.maplibregl = ml;
-      const protocol = new window.pmtiles.Protocol();
+      protocol = new window.pmtiles.Protocol();
       ml.addProtocol('pmtiles', protocol.tile);
       return ml;
     })().catch((e) => { glReady = null; throw e; });
   }
   return glReady;
+}
+
+/** Dùng tệp bản đồ đã lưu trong máy (Blob) thay vì đọc qua mạng. Gọi sau loadGL, trước khi tạo bản đồ. */
+export function useMapBlob(blob) {
+  protocol.add(new window.pmtiles.PMTiles({
+    getKey: () => MAP_URL,
+    getBytes: async (offset, length) => ({ data: await blob.slice(offset, offset + length).arrayBuffer() }),
+  }));
 }
 
 let leafletReady = null;
@@ -58,7 +68,24 @@ export function loadLeafletGL() {
 }
 
 /** Màu: tương phản rõ hơn bản gốc để hẻm nhỏ dễ thấy (đường trắng viền xám, đường lớn vàng như bản đồ quen dùng). */
-function flavor(b) {
+function flavor(b, dark) {
+  if (dark) {
+    // Ban đêm: nền xanh đen, đường sáng dần theo cấp, chữ đủ sáng để đọc trong cabin tối
+    return {
+      ...b.namedFlavor('dark'),
+      background: '#1a2230', earth: '#1a2230', buildings: '#232e3f', pedestrian: '#1e2836', industrial: '#1c2532', hospital: '#2a2733', school: '#232a3a',
+      water: '#123a5c', park_a: '#18332b', park_b: '#1a3a2e', wood_a: '#18332b', wood_b: '#18332b',
+      minor_service_casing: '#141b26', minor_casing: '#141b26', link_casing: '#141b26',
+      other: '#33415a', minor_service: '#33415a', minor_a: '#3b4b66', minor_b: '#3b4b66',
+      link: '#5a5640', major: '#6b6240', major_casing_early: '#141b26', major_casing_late: '#141b26',
+      highway: '#8a6a3a', highway_casing_early: '#141b26', highway_casing_late: '#141b26',
+      bridges_minor: '#3b4b66', bridges_major: '#6b6240', bridges_link: '#5a5640', bridges_highway: '#8a6a3a',
+      bridges_minor_casing: '#0f1520', bridges_major_casing: '#0f1520', bridges_link_casing: '#0f1520', bridges_highway_casing: '#0f1520',
+      roads_label_minor: '#b9c4d6', roads_label_minor_halo: '#141b26', roads_label_major: '#e6ebf3', roads_label_major_halo: '#141b26',
+      subplace_label: '#7f8da3', subplace_label_halo: '#1a2230', city_label: '#9aa7bb', city_label_halo: '#1a2230', address_label_halo: '#1a2230',
+      railway: '#3a4658',
+    };
+  }
   return {
     ...b.namedFlavor('light'),
     background: '#f1efe9', earth: '#f1efe9', buildings: '#d6cfc2', pedestrian: '#ebe7dd',
@@ -76,14 +103,14 @@ function flavor(b) {
 }
 
 /** Bớt hoặc chỉnh vài lớp của kiểu bản đồ Protomaps cho hợp công việc chữa cháy. */
-function tune(layers) {
+function tune(layers, dark) {
   const drop = new Set([
     'boundaries_country', 'boundaries', // ranh giới quốc gia: không cần trong phạm vi thành phố
     'water_label_ocean', 'earth_label_islands', // tên biển, đảo: không hiện (phạm vi chỉ trong TP.HCM)
   ]);
   return layers.filter((l) => !drop.has(l.id)).map((l) => {
     // Số nhà hiện sớm hơn (bản gốc chỉ hiện khi phóng rất to)
-    if (l.id === 'address_label') return { ...l, minzoom: 16.5, paint: { ...l.paint, 'text-color': '#7a6a58' } };
+    if (l.id === 'address_label') return { ...l, minzoom: 16.5, paint: { ...l.paint, 'text-color': dark ? '#8b99ad' : '#7a6a58' } };
     // Tên khu phố: nhỏ, nhạt, không viết hoa để khỏi lấn tên đường
     if (l.id === 'places_subplace') {
       return {
@@ -106,16 +133,24 @@ export function quietMissingIcons(m) {
 }
 
 /** Kiểu bản đồ (style) MapLibre dùng dữ liệu trên máy. */
-export function localStyle() {
+export function localStyle({ dark = false } = {}) {
   const b = window.basemaps;
-  const layers = tune(b.layers('osm', flavor(b), { lang: 'vi' }));
+  const layers = tune(b.layers('osm', flavor(b, dark), { lang: 'vi' }), dark);
   return {
     version: 8,
     glyphs: ROOT + 'map/fonts/{fontstack}/{range}.pbf',
     sprite: ROOT + 'map/sprites/light',
     sources: {
-      osm: { type: 'vector', url: 'pmtiles://' + ROOT + 'map/tphcm.pmtiles', attribution: LOCAL_ATTR },
+      osm: { type: 'vector', url: 'pmtiles://' + MAP_URL, attribution: LOCAL_ATTR },
     },
     layers,
   };
+}
+
+/** Đổi màu bản đồ đang mở sang ngày / đêm, giữ nguyên các lớp trụ nước, tuyến đường đã vẽ. */
+export function setMapTheme(map, dark) {
+  for (const l of localStyle({ dark }).layers) {
+    if (!map.getLayer(l.id)) continue;
+    for (const [k, v] of Object.entries(l.paint || {})) map.setPaintProperty(l.id, k, v, { validate: false });
+  }
 }

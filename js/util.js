@@ -8,20 +8,14 @@ export const LOAI = {
   khac: 'Nguồn nước khác',
 };
 export const KIEU = { '': 'Không rõ', noi: 'Trụ nổi', am: 'Trụ âm' };
+/** Tình trạng. color: màu nhãn (chữ + dấu tròn trong danh sách); mk: màu trụ trên bản đồ. */
 export const TT = {
-  tot: { label: 'Hoạt động tốt', short: 'Tốt', icon: '✓', color: '#0aac23' },
-  yeu: { label: 'Yếu nước', short: 'Yếu', icon: '!', color: '#fbb315' },
-  hong: { label: 'Hư hỏng', short: 'Hỏng', icon: '✕', color: '#dc3c3d' },
-  chua_kt: { label: 'Chưa kiểm tra', short: 'Chưa KT', icon: '?', color: '#8c8c8c' },
+  tot: { label: 'Hoạt động tốt', short: 'Tốt', icon: '✓', color: '#0aac23', mk: '#d7261e' },
+  yeu: { label: 'Yếu nước', short: 'Yếu', icon: '!', color: '#fbb315', mk: '#fbb315' },
+  hong: { label: 'Hư hỏng', short: 'Hỏng', icon: '✕', color: '#374151', mk: '#374151' },
+  chua_kt: { label: 'Chưa kiểm tra', short: 'Chưa KT', icon: '?', color: '#8c8c8c', mk: '#8c8c8c' },
 };
 export const TT_ORDER = ['tot', 'yeu', 'hong', 'chua_kt'];
-/** Lý do xóa nguồn nước (báo cáo lịch sử chỉ tính “bỏ” với tháo bỏ / lý do khác). */
-export const LY_DO_XOA = {
-  thao_bo: 'Đã tháo bỏ, không còn sử dụng',
-  khac: 'Lý do khác',
-  nhap_sai: 'Nhập trùng hoặc nhập sai',
-  thay_the: 'Thay thế khi nhập Excel',
-};
 export const TRAFFIC = {
   hem_nho: { label: 'Hẻm nhỏ – xe chữa cháy không vào được', short: 'Hẻm nhỏ', color: '#6a4ce2', sym: 'H' },
   han_che: { label: 'Hạn chế tải trọng / chiều cao', short: 'Hạn chế', color: '#f47230', sym: 'T' },
@@ -110,6 +104,8 @@ export const isOverdue = (s, months) => monthsSince(s.ngay_kiem_tra) > months;
 
 export const addr = (s) => [s.so_nha, s.duong].filter(Boolean).join(' ');
 export const fullAddr = (s) => addr(s) + (s.phuong ? `, P. ${s.phuong}` : '');
+/** Tên gọi của nguồn nước trên giao diện: địa chỉ; chưa có địa chỉ thì lấy loại. */
+export const nameOf = (s) => addr(s) || LOAI[s.loai] || 'Nguồn nước';
 
 const collator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
 export const cmp = (a, b) => collator.compare(String(a ?? ''), String(b ?? ''));

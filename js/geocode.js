@@ -89,7 +89,7 @@ export function localEstimate(q, sources) {
   const hn = house.replace(/\s+/g, '');
   const exact = st.items.find((s) => normalize(s.so_nha).replace(/\s+/g, '') === hn);
   if (exact) {
-    return { lat: exact.lat, lng: exact.lng, street: st.name, house, label: `${exact.so_nha} ${st.name}`, note: `Trùng địa chỉ nguồn nước ${exact.ma}`, precision: 'exact', source: 'local' };
+    return { lat: exact.lat, lng: exact.lng, street: st.name, house, label: `${exact.so_nha} ${st.name}`, note: 'Trùng địa chỉ một trụ nước đã biết', precision: 'exact', source: 'local' };
   }
   const N = parseInt(house, 10);
   const pts = st.items.map((s) => ({ s, n: plainNo(s.so_nha) })).filter((p) => p.n != null);
@@ -106,7 +106,7 @@ export function localEstimate(q, sources) {
     const t = hi.n === lo.n ? 0 : (N - lo.n) / (hi.n - lo.n);
     lat = lo.s.lat + t * (hi.s.lat - lo.s.lat);
     lng = lo.s.lng + t * (hi.s.lng - lo.s.lng);
-    note = hi.n === lo.n ? `Cạnh trụ ${lo.s.ma} (số ${lo.s.so_nha})` : `Ước tính giữa số ${lo.s.so_nha} và số ${hi.s.so_nha} theo dữ liệu trụ nước`;
+    note = hi.n === lo.n ? `Cạnh trụ nước số ${lo.s.so_nha} ${st.name}` : `Ước tính giữa số ${lo.s.so_nha} và số ${hi.s.so_nha} theo dữ liệu trụ nước`;
     precision = haversine(lo.s.lat, lo.s.lng, hi.s.lat, hi.s.lng) < 800 ? 'approx' : 'rough';
   } else {
     const p = lo || hi;
