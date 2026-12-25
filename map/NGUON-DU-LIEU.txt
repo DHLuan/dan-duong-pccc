@@ -8,7 +8,9 @@ tphcm.pmtiles (bản đồ nền TP.HCM) và duong-di.bin (dữ liệu tính đ�
   - tphcm.pmtiles: cắt từ bản dựng hằng ngày của Protomaps (build.protomaps.com) bằng
     tools/tai-ban-do.mjs; ngày dữ liệu ghi trong tphcm.json.
   - duong-di.bin: tải từ Overpass API (đường, hẻm, đường một chiều) bằng tools/tao-duong-di.mjs.
-  Cập nhật: chạy lại hai lệnh trên (vài tháng một lần là đủ).
+  - so-nha.json: số nhà lấy từ tphcm.pmtiles, bỏ các số sai trong hẻm bằng tools/tao-so-nha.mjs
+    (cũng là dữ liệu OpenStreetMap, giấy phép ODbL).
+  Cập nhật: chạy lại hai lệnh trên (vài tháng một lần là đủ), rồi chạy tools/tao-so-nha.mjs.
 
 fonts/ (Noto Sans Regular, Medium, Italic – dạng glyph PBF)
   Google Noto Fonts – SIL Open Font License 1.1 (https://openfontlicense.org).

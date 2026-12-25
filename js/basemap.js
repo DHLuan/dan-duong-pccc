@@ -6,6 +6,11 @@
 /** Thư mục gốc của phần mềm (public/), đúng cả khi đặt trong thư mục con. */
 const ROOT = new URL('..', import.meta.url).href;
 
+/** Vùng có số nhà đã lọc (map/so-nha.json, tạo bằng tools/tao-so-nha.mjs): trùng vùng dữ liệu dẫn đường.
+ *  Trong vùng này bỏ số nhà gốc của bản đồ (nhiều số sai trong hẻm), hiện số nhà đã lọc; ngoài vùng vẫn hiện số gốc. */
+const VUNG_SO_NHA = { south: 10.71, west: 106.61, north: 10.85, east: 106.75 };
+const VUNG_POLY = (() => { const { south: s, west: w, north: n, east: e } = VUNG_SO_NHA; return { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }; })();
+
 /** Giấy phép dữ liệu OpenStreetMap (ODbL) yêu cầu ghi nguồn. */
 export const LOCAL_ATTR = 'Dữ liệu &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 
@@ -108,9 +113,15 @@ function tune(layers, dark) {
     'boundaries_country', 'boundaries', // ranh giới quốc gia: không cần trong phạm vi thành phố
     'water_label_ocean', 'earth_label_islands', // tên biển, đảo: không hiện (phạm vi chỉ trong TP.HCM)
   ]);
-  return layers.filter((l) => !drop.has(l.id)).map((l) => {
-    // Số nhà hiện sớm hơn (bản gốc chỉ hiện khi phóng rất to)
-    if (l.id === 'address_label') return { ...l, minzoom: 16.5, paint: { ...l.paint, 'text-color': dark ? '#8b99ad' : '#7a6a58' } };
+  return layers.filter((l) => !drop.has(l.id)).flatMap((l) => {
+    // Số nhà hiện sớm hơn (bản gốc chỉ hiện khi phóng rất to). Trong vùng đã lọc: dùng số nhà đã lọc thay cho số gốc.
+    if (l.id === 'address_label') {
+      const paint = { ...l.paint, 'text-color': dark ? '#8b99ad' : '#7a6a58' };
+      return [
+        { ...l, minzoom: 16.5, filter: ['all', ['==', ['get', 'kind'], 'address'], ['!', ['within', VUNG_POLY]]], paint },
+        { id: 'so_nha', type: 'symbol', source: 'sonha', minzoom: 16.5, layout: { ...l.layout, 'text-field': ['get', 's'] }, paint },
+      ];
+    }
     // Tên khu phố: nhỏ, nhạt, không viết hoa để khỏi lấn tên đường
     if (l.id === 'places_subplace') {
       return {
@@ -142,6 +153,7 @@ export function localStyle({ dark = false } = {}) {
     sprite: ROOT + 'map/sprites/light',
     sources: {
       osm: { type: 'vector', url: 'pmtiles://' + MAP_URL, attribution: LOCAL_ATTR },
+      sonha: { type: 'geojson', data: ROOT + 'map/so-nha.json' },
     },
     layers,
   };

@@ -156,8 +156,8 @@ const ptF = (lat, lng, p = {}) => ({ type: 'Feature', properties: p, geometry: {
 const lineF = (coords, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: coords } });
 
 /* ---------------- Hình vẽ trên bản đồ ---------------- */
-/** Trụ trên bản đồ: vòng tròn màu + hình trụ nước, hoặc số thứ tự (num) khi nằm trong danh sách gần đám cháy. */
-function badge(tt, kind, size, num = 0) {
+/** Trụ trên bản đồ: vòng tròn màu + hình trụ nước (trụ quanh đám cháy cũng vậy, chỉ vẽ to hơn). */
+function badge(tt, kind, size) {
   const color = TT[tt].mk;
   const px = 3, W = size * px;
   const cv = document.createElement('canvas');
@@ -174,11 +174,7 @@ function badge(tt, kind, size, num = 0) {
   if (kind === 'tru') g.arc(r, r, r - 3.4, 0, Math.PI * 2); else g.roundRect(3.4, 3.4, size - 6.8, size - 6.8, 4.5);
   g.fillStyle = color; g.fill();
   g.fillStyle = g.strokeStyle = tt === 'yeu' ? '#1b1300' : '#fff';
-  if (num) {
-    g.font = `800 ${num > 9 ? size * 0.42 : size * 0.5}px "Be Vietnam Pro", system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(num), r, r + size * 0.03);
-  } else if (tt === 'hong') {
+  if (tt === 'hong') {
     const a = size * 0.32;
     g.lineWidth = size * 0.11; g.lineCap = 'round';
     g.beginPath(); g.moveTo(a, a); g.lineTo(size - a, size - a); g.moveTo(size - a, a); g.lineTo(a, size - a); g.stroke();
@@ -189,11 +185,11 @@ function badge(tt, kind, size, num = 0) {
   }
   return { img: { width: W, height: W, data: g.getImageData(0, 0, W, W).data }, opt: { pixelRatio: px } };
 }
-/** Tên hình của một trụ; hình có số thứ tự được tạo khi cần. */
-function hydImage(s, num = 0) {
+/** Tên hình của một trụ; hình được tạo khi cần. */
+function hydImage(s) {
   const tt = TT[s.tinh_trang] ? s.tinh_trang : 'chua_kt', kind = s.loai === 'tru' ? 'tru' : 'khac';
-  const id = `h-${kind}-${tt}-${num}`;
-  if (map && !map.hasImage(id)) { const b = badge(tt, kind, num ? 32 : 28, num); map.addImage(id, b.img, b.opt); }
+  const id = `h-${kind}-${tt}`;
+  if (map && !map.hasImage(id)) { const b = badge(tt, kind, 28); map.addImage(id, b.img, b.opt); }
   return id;
 }
 function loadSvgImage(src, size) {
@@ -290,12 +286,11 @@ function drawHydrants() {
   const feats = S.sources.map((s) => {
     const n = nearIds.get(s.id);
     const ok = usable(s);
-    const num = n && ok && n.i < 12 ? n.i + 1 : 0;
     const name = addr(s);
     return ptF(s.lat, s.lng, {
       id: s.id,
-      img: hydImage(s, num),
-      near: !!n && (num > 0 || !ok),
+      img: hydImage(s),
+      near: !!n && (n.i < 12 || !ok), // vẽ to, luôn ghi địa chỉ
       dim: !!S.fire && !n,
       sort: n ? (ok ? 500 - n.i : 300) : ok ? 100 : 50,
       lab: !name ? '' : n ? `${name}\n${ok ? fmtDist(n.x.d) : 'HỎNG'}` : S.mode === 'nav' ? '' : name,
@@ -660,16 +655,16 @@ const walkText = (w) => `Kéo vòi khoảng ${fmtBig(w.dist)}${w.name ? ` qua ${
 
 /* ---------------- Bảng dưới ---------------- */
 const pill = (s) => { const t = TT[s.tinh_trang] || TT.chua_kt; return `<span class="n-pill ${esc(s.tinh_trang)}">${t.icon} ${esc(t.label)}</span>`; };
-const dot = (s, txt) => `<span class="dot ${esc(s.tinh_trang)}">${txt}</span>`;
+const dot = (s, ok) => `<span class="dot ${esc(s.tinh_trang)}">${ok ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${s.loai === 'tru' ? HYD_PATH : DROP_PATH}"/></svg>` : '✕'}</span>`;
 /** Danh sách trụ: chạm vào dòng để xem ảnh, chi tiết; nút mũi tên để dẫn tới trụ. */
 function hydRows(list, { nav = false, unit = 'tới đám cháy' } = {}) {
   const a = S.prog && nav ? S.prog.along : 0;
-  return list.map((x, i) => {
+  return list.map((x) => {
     const s = x.s;
     const onRoute = x.at != null && x.at > a - 10;
     const dTxt = nav && onRoute ? `${fmtDist(Math.max(0, x.at - a))}<small>trên đường đi</small>` : `${fmtDist(x.d)}<small>${unit}</small>`;
     return `<div class="n-hyd${x.ok ? '' : ' bad'}" role="button" tabindex="0" data-act="sel" data-id="${s.id}">
-      ${dot(s, x.ok ? (S.fire ? i + 1 : icon('droplet', 16)) : '✕')}
+      ${dot(s, x.ok)}
       <div class="info"><b>${esc(nameOf(s))}</b>
         <div>${s.tinh_trang === 'tot' ? '' : pill(s)}${onRoute && !nav ? '<span class="on-route">trên đường đi</span>' : ''}${s.phuong ? `<span>P. ${esc(s.phuong)}</span>` : ''}${(s.anh || []).length ? icon('camera', 14) : ''}</div></div>
       <div class="d">${dTxt}</div>
@@ -726,7 +721,7 @@ function renderSheet() {
       const notes = [];
       if (r.startGap > 30) notes.push(`<div class="n-warn walk">${icon('nav', 20)}<span>Chỗ xuất phát cách đường lớn ${fmtBig(r.startGap)}. Tuyến tính từ <b>${esc(startRoad(r))}</b>.</span></div>`);
       if (r.walk) notes.push(`<div class="n-warn walk">${icon('walk', 22)}<span>Xe không vào được tới nơi. Dừng ở chấm xanh, <b>${esc(lower1(walkText(r.walk)))}</b>.</span></div>`);
-      if (r.against.length) notes.push(`<div class="n-warn red">${icon('alert', 20)}<span>Có ${fmtDist(r.against.reduce((s, x) => s + x.end - x.start, 0))} đi ngược chiều${r.against[0].name ? ` (${esc(r.against[0].name)})` : ''} vì gần hơn nhiều.</span></div>`);
+      if (r.against.length) notes.push(`<div class="n-warn red">${icon('alert', 20)}<span>Có ${fmtDist(r.against.reduce((s, x) => s + x.end - x.start, 0))} đi ngược chiều${r.against[0].name ? ` (${esc(r.against[0].name)})` : ''} vì không có tuyến đúng chiều. Quan sát kỹ.</span></div>`);
       head = `<div class="n-head" data-grab><div class="n-eta"><div class="grow"><div class="t">${fmtMin(r.time)} <span>(${fmtDist(r.length)})</span></div>
           <div class="s">Đường ngắn nhất cho xe chữa cháy, không vào hẻm</div></div></div></div>
         <div class="n-row"><button class="n-btn go lg" data-act="start">${icon('nav', 22)} Bắt đầu dẫn đường</button></div>
@@ -985,7 +980,7 @@ function renderMenu() {
     ${STATIC && !S.locked ? `<button class="n-item" data-act="lock">${icon('lock', 22)}<span><b>Khóa lại trụ nước</b><small>Xóa mật khẩu đã nhớ trên điện thoại này</small></span></button>` : ''}
     ${STATIC ? '' : `<a class="n-item" href="./">${icon('map', 22)}<span><b>Về trang chính</b><small>Thêm, sửa, cập nhật trụ nước</small></span></a>`}
     <div class="n-menu-l">Màu trụ nước</div>
-    <div class="n-legend">${['tot', 'yeu', 'hong', 'chua_kt'].map((k) => `<span>${dot({ tinh_trang: k }, k === 'tot' ? icon('droplet', 13) : TT[k].icon)} ${TT[k].label}</span>`).join('')}</div>
+    <div class="n-legend">${['tot', 'yeu', 'hong', 'chua_kt'].map((k) => `<span>${dot({ tinh_trang: k, loai: 'tru' }, k !== 'hong')} ${TT[k].label}</span>`).join('')}</div>
     ${S.dataDate ? `<div class="n-sub">${S.sources.length} nguồn nước, cập nhật ${esc(S.dataDate)}</div>` : ''}`;
 }
 async function saveMap() {
@@ -1550,7 +1545,7 @@ async function init() {
   quietMissingIcons(map);
   map.on('error', (e) => { if (TEST) console.warn('map error', e && e.error && e.error.message); });
   await new Promise((ok) => map.once('load', ok));
-  await Promise.all([addLayers(), document.fonts ? document.fonts.load('800 16px "Be Vietnam Pro"').catch(() => {}) : null]);
+  await addLayers();
   S.mapDark = null;
   applyTheme();
   $('#nLoading').hidden = true;

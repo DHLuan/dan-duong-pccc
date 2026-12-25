@@ -140,6 +140,7 @@ body[data-mode="nav"] .n-sec, body[data-mode="arrived"] .n-sec { overflow-y: aut
 .n-hyd:first-of-type { border-top: 0; }
 .n-hyd:active { background: var(--soft-2); }
 .dot { width: 34px; height: 34px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 15px; font-weight: 800; background: var(--mk-chua); }
+.dot svg { width: 66%; height: 66%; fill: currentColor; }
 .dot.tot { background: var(--mk-tot); }
 .dot.yeu { background: var(--mk-yeu); color: #1b1300; }
 .dot.hong { background: var(--mk-hong); }
